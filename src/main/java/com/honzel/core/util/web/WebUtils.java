@@ -29,7 +29,7 @@ public class WebUtils {
     public static final Charset    DEFAULT_CHARSET = StandardCharsets.UTF_8;
     public static final String     METHOD_POST     = "POST";
     public static final String     METHOD_GET      = "GET";
-
+    public static final String     CONTENT_TYPE_KEY = "Content-Type";
 
     private static final int DEFAULT_CONNECT_TIMEOUT = 2000;
     private static final int DEFAULT_READ_TIMEOUT = 10000;
@@ -249,12 +249,24 @@ public class WebUtils {
         if (charset == null) {
             charset = instance.getDefaultCharset();
         }
-        String contentType = null;
-        if (headerMap == null) {
-            contentType = "application/x-www-form-urlencoded;charset=" + charset;
-        }
+        String contentType = instance.defaultContentType(headerMap, charset);
         return doRequest(instance.buildConnection(url, METHOD_POST, contentType, connectTimeout, readTimeout, headerMap), content, charset, true);
     }
+
+    /**
+     * 默认的Content-Type
+     * @param headerMap 请求头属性设置
+     * @param charset 字符集
+     * @return Content-Type
+     */
+    protected String defaultContentType(Map<String, ?> headerMap, Charset charset) {
+        if (headerMap != null && Objects.nonNull(headerMap.get(CONTENT_TYPE_KEY))) {
+            // header已存在Content-Type
+            return null;
+        }
+        return "application/x-www-form-urlencoded;charset=" + charset;
+    }
+
     /**
      * 执行HTTP POST请求。
      *
@@ -339,15 +351,15 @@ public class WebUtils {
                 ((HttpURLConnection)conn).setRequestMethod(METHOD_GET);
             }
         }
-        WebUtils webUtils = getInstance();
-        if (!isHttpConnected || webUtils.isResponseSuccess((HttpURLConnection)conn)) {
+        WebUtils instance = getInstance();
+        if (!isHttpConnected || instance.isResponseSuccess((HttpURLConnection)conn)) {
             // 正常返回数据
-            return webUtils.applyResponseInputStream(conn.getInputStream(), conn.getContentEncoding());
+            return instance.applyResponseInputStream(conn.getInputStream(), conn.getContentEncoding());
         } else {
             // 异常返回数据
             int responseCode = ((HttpURLConnection) conn).getResponseCode();
             InputStream originInput = responseCode < 400 ? conn.getInputStream() : ((HttpURLConnection)conn).getErrorStream();
-            InputStream input = webUtils.applyResponseInputStream(originInput, conn.getContentEncoding());
+            InputStream input = instance.applyResponseInputStream(originInput, conn.getContentEncoding());
             String msg = readAsString(input, getResponseCharset(conn.getContentType(), charset));
             if (TextUtils.isEmpty(msg)) {
                 throw new HttpResponseMessageException(responseCode, ((HttpURLConnection)conn).getResponseMessage());
@@ -611,7 +623,7 @@ public class WebUtils {
     public static String doGet(String url, String params, Map<String, ?> headerMap) throws IOException {
         WebUtils instance = getInstance();
         Charset defaultCharset = instance.getDefaultCharset();
-        String contentType = "application/x-www-form-urlencoded;charset=" + defaultCharset;
+        String contentType = instance.defaultContentType(headerMap, defaultCharset);
         return doRequest(instance.buildConnection(buildGetUrl(url, params), METHOD_GET, contentType, instance.getDefaultConnectTimeout(), instance.getDefaultReadTimeout(), headerMap), null, defaultCharset, true);
     }
 
@@ -623,7 +635,7 @@ public class WebUtils {
      * @param charset 字符集，如UTF-8, GBK, GB2312
      * @param connectTimeout 连接超时时间
      * @param readTimeout 读取超时时间
-     * @param headerMap
+     * @param headerMap 请求头
      * @return 响应字符串
      * @throws IOException 异常
      */
@@ -632,10 +644,7 @@ public class WebUtils {
         if (charset == null) {
             charset = instance.getDefaultCharset();
         }
-        String contentType = null;
-        if (headerMap == null) {
-            contentType = "application/x-www-form-urlencoded;charset=" + charset;
-        }
+        String contentType = instance.defaultContentType(headerMap, charset);
         return doRequest(instance.buildConnection(buildGetUrl(url, queryString), METHOD_GET, contentType, connectTimeout, readTimeout, headerMap), null, charset, true);
     }
 
@@ -694,14 +703,14 @@ public class WebUtils {
             }
             conn.setDoInput(true);
             conn.setDoOutput(true);
-            if (contentType != null) {
-                conn.setRequestProperty("Content-Type", contentType);
-            }
             if (connectTimeout >= 0) {
                 conn.setConnectTimeout(connectTimeout);
             }
             if (readTimeout >= 0) {
                 conn.setReadTimeout(readTimeout);
+            }
+            if (contentType != null) {
+                conn.setRequestProperty(CONTENT_TYPE_KEY, contentType);
             }
             if (headerMap != null && !headerMap.isEmpty()) {
                 for (Entry<String, ?> entry : headerMap.entrySet()) {
@@ -883,7 +892,7 @@ public class WebUtils {
             try {
                 return Charset.forName(charsetName);
             } catch (Exception e) {
-                LOG.warn("编码" + charsetName + "不支持");
+                LOG.warn("字符编码[{}]不支持", charsetName);
             }
         }
         return defaultCharset != null ? defaultCharset : getInstance().getDefaultCharset();

@@ -4,10 +4,13 @@ import com.honzel.core.constant.ArrayConstants;
 import com.honzel.core.util.bean.BeanHelper;
 import com.honzel.core.util.resolver.Resolver;
 import com.honzel.core.util.resolver.ResolverUtils;
+import com.honzel.core.util.time.LocalDateTimeUtils;
 
 import javax.annotation.PostConstruct;
 import java.lang.reflect.Array;
 import java.lang.reflect.Modifier;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -2638,6 +2641,12 @@ public class TextUtils {
 	}
 
 	protected String objectToString(Object value) {
+		if (value instanceof LocalDateTime) {
+			return LocalDateTimeUtils.DATE_TIME_FORMATTER.format((LocalDateTime) value);
+		}
+		if (value instanceof LocalTime) {
+			return LocalDateTimeUtils.TIME_FORMATTER.format((LocalTime) value);
+		}
 		return value.toString();
 	}
 
