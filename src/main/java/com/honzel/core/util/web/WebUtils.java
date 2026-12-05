@@ -156,6 +156,19 @@ public class WebUtils {
     protected Charset getDefaultCharset() {
         return DEFAULT_CHARSET;
     }
+
+    /**
+     * 准备请求参数
+     *
+     * @param conn    连接
+     * @param content 参数
+     * @param data    参数内容
+     * @param charset 字符集
+     * @return 处理后的参数
+     */
+    protected byte[] prepareRequestBody(URLConnection conn, String content, byte[] data, Charset charset) {
+        return data;
+    }
     /**
      * 是否启用Cookie管理
      * @param enabled 是否启用cookie
@@ -317,14 +330,24 @@ public class WebUtils {
         if (conn == null) {
             throw new IOException("connection is null");
         }
-        byte[] data = content != null && !content.isEmpty() ? content.getBytes(charset != null ? charset : getInstance().getDefaultCharset()) : ArrayConstants.EMPTY_BYTE_ARRAY;
+        WebUtils instance = getInstance();
         try {
-            return readAsString(getConnectionInputStream(conn, data, charset), getResponseCharset(conn.getContentType(), charset));
+            byte[] data = instance.parseRequestData(conn, content, charset);
+            return readAsString(instance.getConnectionInputStream(conn, data, charset), getResponseCharset(conn.getContentType(), charset));
         } finally {
             if (disconnect && conn instanceof HttpURLConnection) {
                 ((HttpURLConnection)conn).disconnect();
             }
         }
+    }
+
+
+    private byte[] parseRequestData(URLConnection conn, String content, Charset charset) {
+        if (charset == null) {
+            charset = getDefaultCharset();
+        }
+        byte[] oriData = content != null && !content.isEmpty() ? content.getBytes(charset) : ArrayConstants.EMPTY_BYTE_ARRAY;
+        return prepareRequestBody(conn, content, oriData, charset);
     }
 
     /**
@@ -335,7 +358,7 @@ public class WebUtils {
      * @return 响应输入流
      * @throws IOException 异常
      */
-    private  static InputStream getConnectionInputStream(URLConnection conn, byte[] content, Charset charset) throws IOException {
+    private InputStream getConnectionInputStream(URLConnection conn, byte[] content, Charset charset) throws IOException {
         boolean isHttpConnected = conn instanceof HttpURLConnection;
         if (content != null && content.length > 0) {
             if (isHttpConnected && TextUtils.isEmpty(((HttpURLConnection)conn).getRequestMethod())) {
@@ -351,15 +374,14 @@ public class WebUtils {
                 ((HttpURLConnection)conn).setRequestMethod(METHOD_GET);
             }
         }
-        WebUtils instance = getInstance();
-        if (!isHttpConnected || instance.isResponseSuccess((HttpURLConnection)conn)) {
+        if (!isHttpConnected || isResponseSuccess((HttpURLConnection)conn)) {
             // 正常返回数据
-            return instance.applyResponseInputStream(conn.getInputStream(), conn.getContentEncoding());
+            return applyResponseInputStream(conn.getInputStream(), conn.getContentEncoding());
         } else {
             // 异常返回数据
             int responseCode = ((HttpURLConnection) conn).getResponseCode();
             InputStream originInput = responseCode < 400 ? conn.getInputStream() : ((HttpURLConnection)conn).getErrorStream();
-            InputStream input = instance.applyResponseInputStream(originInput, conn.getContentEncoding());
+            InputStream input = applyResponseInputStream(originInput, conn.getContentEncoding());
             String msg = readAsString(input, getResponseCharset(conn.getContentType(), charset));
             if (TextUtils.isEmpty(msg)) {
                 throw new HttpResponseMessageException(responseCode, ((HttpURLConnection)conn).getResponseMessage());
@@ -381,12 +403,9 @@ public class WebUtils {
 
 
     private InputStream applyResponseInputStream(InputStream input, String contentEncoding) {
-        if (input != null && TextUtils.isNotEmpty(contentEncoding)) {
+        if (input != null) {
             try {
-                InputStream inputStream = convertResponseInputStream(input, contentEncoding);
-                if (inputStream != null) {
-                    return inputStream;
-                }
+                return convertResponseInputStream(input, contentEncoding);
             } catch (Throwable t) {
                 LOG.warn("返回指定内容编码指定为[{}], 但进行编码转换时发生异常: {}", contentEncoding, t.getMessage(), t);
             }
@@ -395,7 +414,7 @@ public class WebUtils {
     }
     
     protected InputStream convertResponseInputStream(InputStream input, String contentEncoding) throws Exception {
-        if (contentEncoding.toLowerCase().contains("gzip")) {
+        if (TextUtils.isNotEmpty(contentEncoding) && contentEncoding.toLowerCase().contains("gzip")) {
             input = new GZIPInputStream(input);
         }
         return input;
@@ -435,9 +454,10 @@ public class WebUtils {
         if (conn == null) {
             throw new IOException("connection is null");
         }
-        byte[] data = content != null && !content.isEmpty() ? content.getBytes(charset != null ? charset : getInstance().getDefaultCharset()) : ArrayConstants.EMPTY_BYTE_ARRAY;
+        WebUtils instance = getInstance();
         try {
-            return readAsOutputStream(getConnectionInputStream(conn, data, charset));
+            byte[] data = instance.parseRequestData(conn, content, charset);
+            return readAsOutputStream(instance.getConnectionInputStream(conn, data, charset));
         } finally {
             if (disconnect && conn instanceof HttpURLConnection) {
                 ((HttpURLConnection)conn).disconnect();
@@ -522,8 +542,14 @@ public class WebUtils {
         URLConnection conn = null;
         OutputStream out = null;
         try {
-            String cType = "multipart/form-data;boundary=" + boundary + ";charset=" + charset;
-            conn = instance.buildConnection(url, METHOD_POST, cType, connectTimeout, readTimeout, headerMap);
+            conn = instance.buildConnection(url, METHOD_POST, null, connectTimeout, readTimeout, headerMap);
+            String contentType;
+            if (headerMap != null && TextUtils.isNotEmpty(contentType = TextUtils.toString(headerMap.get(CONTENT_TYPE_KEY)))) {
+                contentType = TextUtils.putMapValue(contentType, "boundary", boundary);
+            } else {
+                contentType = "multipart/form-data;boundary=" + boundary + ";charset=" + charset;
+            }
+            conn.setRequestProperty(CONTENT_TYPE_KEY, contentType);
             out = conn.getOutputStream();
             byte[] entryBoundaryBytes = ("\r\n--" + boundary + "\r\n").getBytes(charset);
             if (textParams != null) { // 组装文本请求参数
@@ -541,10 +567,15 @@ public class WebUtils {
                 out.write(fileBytes);
                 out.write(fileItem.getContent());
             }
+            // 添加额外的请求数据
+            byte[] extraData = instance.prepareRequestBody(conn, contentType, null, charset);
+            if (extraData != null && extraData.length > 0) {
+                out.write(extraData);
+            }
             // 添加请求结束标志
             byte[] endBoundaryBytes = ("\r\n--" + boundary + "--\r\n").getBytes(charset);
             out.write(endBoundaryBytes);
-            return readAsString(getConnectionInputStream(conn, null, charset), getResponseCharset(conn.getContentType(), charset));
+            return readAsString(instance.getConnectionInputStream(conn, null, charset), getResponseCharset(conn.getContentType(), charset));
         } finally {
             closeQuietly(out);
             if (conn instanceof HttpURLConnection) {
