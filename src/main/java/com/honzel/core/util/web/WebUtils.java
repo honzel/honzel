@@ -167,6 +167,7 @@ public class WebUtils {
      * @return 处理后的参数
      */
     protected byte[] prepareRequestBody(URLConnection conn, String content, byte[] data, Charset charset) {
+        LOG.debug("content: {}", content);
         return data;
     }
     /**
@@ -570,6 +571,7 @@ public class WebUtils {
             // 添加额外的请求数据
             byte[] extraData = instance.prepareRequestBody(conn, contentType, null, charset);
             if (extraData != null && extraData.length > 0) {
+                out.write(entryBoundaryBytes);
                 out.write(extraData);
             }
             // 添加请求结束标志
