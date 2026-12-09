@@ -167,6 +167,12 @@ public class WebUtils {
      * @return 处理后的参数
      */
     protected byte[] prepareRequestBody(URLConnection conn, String content, byte[] data, Charset charset) {
+        if (content == null) {
+            URL url = conn.getURL();
+            if (url != null) {
+                content = url.getQuery();
+            }
+        }
         LOG.debug("content: {}", content);
         return data;
     }
