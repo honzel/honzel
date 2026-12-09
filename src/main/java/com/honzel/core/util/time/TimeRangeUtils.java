@@ -1980,7 +1980,7 @@ public class TimeRangeUtils {
     /**
      * 时间段最大限制
      */
-    private static final long TIME_RANGE_MAX_LIMIT = Long.MAX_VALUE >>> TIME_RANGE_BITS;
+    private static final long TIME_RANGE_MAX_LIMIT = -1L >>> TIME_RANGE_BITS;
     /**
      * 无效值
      */
@@ -2145,6 +2145,10 @@ public class TimeRangeUtils {
     }
 
     private static long parseTimeValue(CharSequence minuteTime, int start, int end) {
+        if (end - start > (Long.SIZE / TIME_RANGE_BITS + 1)) {
+            // 格式错误
+            return INVALID;
+        }
         long result = NONE;
         while (start < end) {
             int digit = Character.digit(minuteTime.charAt(start++), TIME_RANGE_RADIX);
